@@ -8,10 +8,16 @@ OpenStreetMap map:
 
 - a boat marker at the last-known position,
 - a dotted trail of the last ~20 AIS fixes heard,
+- a **24 h playback slider** that scrubs the boat (and its trailing fixes)
+  through the stored history,
 - a header with the vessel's registration (MMSI / call sign), when it was
   last seen and its speed, plus a refresh button,
 - graceful degradation when the upstream API is slow, failing, or the boat
   simply hasn't reported.
+
+A background logger keeps a rolling window of the last 24 h of fixes on
+disk, so the page is served from the app's own cache and almost never needs
+to hit the upstream API — and the history survives restarts.
 
 Standalone by design: no frameworks, no build step, no pip installs —
 Python 3 standard library on the backend, one HTML file with Leaflet 1.9.4
@@ -39,13 +45,29 @@ https://ais.openwaters.io/v1/keys` (signed Ed25519 request — see
 | `LUNCHBOX_TTL` | `300` | cache freshness, seconds |
 | `LUNCHBOX_TRACK_LIMIT` | `20` | recent positions to fetch |
 | `LUNCHBOX_TRACK_MAX_AGE` | `3600` | hide trail fixes older than this |
+| `LUNCHBOX_LOG_INTERVAL` | `60` | background logger poll seconds |
+| `LUNCHBOX_HISTORY_HOURS` | `24` | how much history to keep/scrub |
+| `LUNCHBOX_DATA` | `history.json` | history file path (beside the script) |
 | `PORT` | `8105` | listen port |
 | `BIND` | `127.0.0.1` | listen address |
 
-## Caching rules
+## Caching & logging rules
 
-- the position is only re-fetched when the cache is **more than 5 minutes
-  old** (`LUNCHBOX_TTL`) **or** the page presses **refresh**;
+- a **background logger** polls the vessel `/track` endpoint every
+  `LUNCHBOX_LOG_INTERVAL` seconds — whether or not anyone is looking at the
+  page — and appends each new fix to a persistent history file;
+- the history is a rolling window of the last `LUNCHBOX_HISTORY_HOURS`
+  (default 24 h), deduplicated by `(time, lat, lon)` and rewritten to disk
+  only when something actually changed;
+- the window is **rebuilt from the API only when needed** — on first run, or
+  when the newest stored fix is too old to extend (e.g. after downtime). A
+  rebuild asks for the full window in one track request; when the vessel
+  reported more fixes than the response limit, a second, coarser request
+  (one position per 2 minutes) fills the older gap so the whole window is
+  covered;
+- pages are served from that cache: the position is only re-fetched when the
+  cache is **more than 5 minutes old** (`LUNCHBOX_TTL`) — which the logger
+  keeps it from being — **or** the page presses **refresh**;
 - while a refresh runs, the **last known position keeps showing** with an
   "updating…" banner; the page polls `/api/position` every 2 s until the
   refresh finishes.
@@ -61,6 +83,7 @@ the error is surfaced; automatic retries are spaced at least `RETRY_GAP`
 | `/` | the page (index.html) |
 | `/api/position` | cached JSON + `stale`/`refreshing` flags |
 | `/api/track` | the last positions heard (oldest first) — the trail |
+| `/api/history` | the whole stored window (oldest first) — the 24 h playback data; never hits the upstream API |
 | `/api/refresh` | force a re-fetch now (the refresh button) |
 | `/healthz` | ok |
 
@@ -74,10 +97,22 @@ renders as fat dots), with a per-segment opacity ramp from 0.5 (oldest fix)
 to 1.0 (newest). The magenta and the opacity floor are deliberate: an
 accent-colored solid thin stroke with a 0→1 ramp was nearly invisible on
 light-mode OSM tiles. Fixes older than `LUNCHBOX_TRACK_MAX_AGE` (default
-3600 s = 1 h) are hidden, so the trail is recent history only: a boat that
-has not reported for over an hour shows no trail, just its
-last-known-position marker. The trail is cached and refreshed together with
-the position.
+3600 s = 1 h) are hidden, so the trail is recent history only. The trail is
+cached and refreshed together with the position; when the boat has gone
+quiet, the trail is measured back from the last fix heard, so you still see
+where it went before it stopped reporting.
+
+## 24 h playback
+
+The slider at the bottom scrubs through the stored window served by
+`/api/history`. Dragging it moves the boat marker to that moment and draws
+the trail of the fixes trailing up to it (capped at the newest 400 fixes so
+a very dense window stays cheap to render); the header stats show that
+moment's speed and time. The right end of the range — and the **live**
+button — drops back to the live view. The scrub time anchors the view, so
+new fixes arriving underneath simply extend the slider without yanking you
+back to "now". While scrubbing, the 60 s page poll keeps the banners and
+chips current but never replaces the scrubbed fix.
 
 ## Files
 
@@ -86,6 +121,8 @@ the position.
   SRI-pinned; design tokens + base styles inlined)
 - `favicon.svg`
 - `lunchbox.service` — systemd unit (hardened; runs as a dedicated `lunchbox` user)
+- `history.json` — the rolling 24 h store (created at runtime; the service
+  unit points `LUNCHBOX_DATA` at `/var/lib/lunchbox/history.json`)
 
 ## Running
 
@@ -112,5 +149,8 @@ sudo systemctl enable --now lunchbox
 
 The unit binds `0.0.0.0:8004` so the LAN can reach it (keep the host
 firewall LAN-only). `BIND`/`PORT` are env-overridable if you want
-loopback-only or a different port. No database, no persistence — restarts
-simply re-warm the in-memory cache on the first request.
+loopback-only or a different port. The unit carries
+`StateDirectory=lunchbox` and `LUNCHBOX_DATA=/var/lib/lunchbox/history.json`
+so the hardened service (read-only `/opt`, read-only home) can still
+persist the history across restarts; a restart re-reads the store and only
+backfills from the API if the window has a gap.

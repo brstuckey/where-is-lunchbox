@@ -5,3 +5,6 @@ apikey
 # python
 __pycache__/
 *.pyc
+# runtime data — never commit
+history.json
+history.json.tmp

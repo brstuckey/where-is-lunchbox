@@ -143,6 +143,24 @@
   .hstat b { color: var(--text); font-weight: 620;
              font-variant-numeric: tabular-nums; }
 
+  /* ---------- 24 h playback slider ---------- */
+  .scrubcard { padding: 10px 16px 8px; }
+  .scrub-head { display: flex; align-items: center; gap: 10px; }
+  .scrub-title { font-size: 12px; font-weight: 600; color: var(--dim);
+                 text-transform: uppercase; letter-spacing: .5px;
+                 white-space: nowrap; }
+  .scrub-time { flex: 1; font-size: 13px; color: var(--text); text-align: center;
+                font-variant-numeric: tabular-nums; white-space: nowrap;
+                overflow: hidden; text-overflow: ellipsis; }
+  .scrub-live { all: unset; cursor: pointer; font-size: 12.5px; color: var(--accent);
+                padding: 3px 12px; border-radius: 8px; white-space: nowrap;
+                background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .scrub-live:disabled { opacity: .5; cursor: default; }
+  .scrub-range { width: 100%; margin: 8px 0 2px; accent-color: var(--accent); }
+  .scrub-scale { display: flex; justify-content: space-between; gap: 10px;
+                 font-size: 11px; color: var(--dim);
+                 font-variant-numeric: tabular-nums; }
+
   /* disclaimer + data attribution */
   .hud-foot { font-size: 11.5px; color: var(--dim); text-align: center;
               line-height: 1.5; }
@@ -185,11 +203,24 @@
 </div>
 
 <div class="hud">
+  <div class="card scrubcard">
+    <div class="scrub-head">
+      <span class="scrub-title">24 h playback</span>
+      <span class="scrub-time" id="scrubtime">—</span>
+      <button class="scrub-live" id="scrublive" type="button" disabled>live</button>
+    </div>
+    <input class="scrub-range" id="scrub" type="range" min="0" max="0" step="1"
+           value="0" disabled
+           aria-label="Scrub through the last 24 hours of Lunchbox positions">
+    <div class="scrub-scale">
+      <span id="scrubfrom">—</span><span id="scrubto">—</span>
+    </div>
+  </div>
   <div class="hud-foot">
     data: <a href="https://openwaters.io/ais/vessels/367776270-lunchbox"
       >Open Waters AIS</a> · map © <a
       href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>
-      contributors · cached 5 min ·
+      contributors · logged every minute ·
       <a href="https://github.com/brstuckey/where-is-lunchbox"
         target="_blank" rel="noopener">source on GitHub</a><br>
     This page is not associated with
@@ -202,6 +233,10 @@
   "use strict";
   var map = null, marker = null, trail = [], lastKey = "", timer = null,
       mapOk = false;
+  /* 24 h playback: the stored window (oldest first) and the moment being
+     scrubbed (null == live). The scrub time anchors the view, so new
+     fixes arriving underneath simply extend the slider. */
+  var hist = [], scrubTime = null;
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -322,6 +357,92 @@
     sp.textContent = sog == null ? "—" : num(sog, 1) + " kn";
   }
 
+  function fmtTime(iso) {
+    if (!iso) return "—";
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return "—";
+    return d.toLocaleString([], {
+      month: "short", day: "numeric",
+      hour: "numeric", minute: "2-digit"});
+  }
+
+  /* ---- 24 h playback ---- */
+
+  /* The index of the newest stored fix at or before time t. The store is
+     sorted oldest-first with RFC 3339 UTC times, so a binary search on
+     the parsed epochs lands exactly where the slider should sit. */
+  function idxForTime(t) {
+    var n = hist.length;
+    if (!n) return -1;
+    var ts = Date.parse(t);
+    if (isNaN(ts)) return n - 1;
+    var lo = 0, hi = n - 1;
+    while (lo < hi) {
+      var mid = (lo + hi + 1) >> 1;
+      if (Date.parse(hist[mid].time) <= ts) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  /* Fetch the stored window from the app (never the upstream API) and
+     refresh the slider chrome; while scrubbing, repaint the view too. */
+  function loadHistory() {
+    fetch("api/history", {cache: "no-store"}).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function (d) {
+      hist = d.fixes || [];
+      renderScrub();
+      if (scrubTime !== null) paintScrub();
+    }).catch(function () { /* keep the history we already have */ });
+  }
+
+  /* The slider itself: range, endpoints, and the time readout. The right
+     end of the range is "now". */
+  function renderScrub() {
+    var sl = document.getElementById("scrub");
+    var lb = document.getElementById("scrublive");
+    var n = hist.length;
+    if (!n) {
+      sl.disabled = true;
+      lb.disabled = true;
+      document.getElementById("scrubtime").textContent =
+        "no positions in the last 24 h";
+      document.getElementById("scrubfrom").textContent = "—";
+      document.getElementById("scrubto").textContent = "—";
+      return;
+    }
+    sl.disabled = false;
+    sl.min = 0;
+    sl.max = n - 1;
+    lb.disabled = scrubTime === null;
+    var idx = scrubTime === null ? n - 1 : idxForTime(scrubTime);
+    if (idx < 0) idx = n - 1;
+    sl.value = idx;
+    document.getElementById("scrubfrom").textContent = fmtTime(hist[0].time);
+    document.getElementById("scrubto").textContent = fmtTime(hist[n - 1].time);
+    var f = hist[idx];
+    document.getElementById("scrubtime").textContent =
+      (scrubTime === null || idx === n - 1)
+        ? "live · " + fmtTime(f.time)
+        : fmtTime(f.time);
+  }
+
+  /* Draw the playback view: the boat at the scrubbed fix, the trail of
+     the fixes trailing up to it, and the header stats from that moment. */
+  function paintScrub() {
+    if (!hist.length) return;
+    var idx = idxForTime(scrubTime);
+    if (idx < 0) idx = hist.length - 1;
+    var f = hist[idx];
+    placeBoat({lat: f.lat, lon: f.lon, seen: f.time, sog: f.sog});
+    fillHeaderStats({sog: f.sog, seen: f.time}, false);
+    /* the trailing fixes up to the scrub point, capped so a very dense
+       window stays cheap to render */
+    drawTrack(hist.slice(Math.max(0, idx - 399), idx + 1));
+    renderScrub();
+  }
+
   function render(d) {
     var err = document.getElementById("err");
     var msgs = [];
@@ -344,6 +465,13 @@
     document.getElementById("updated").textContent =
       d.fetched_at ? "cache " + ago(d.fetched_at) : "never updated";
     document.getElementById("refresh").disabled = !!d.refreshing;
+
+    /* while scrubbing, the playback view owns the map: banners and chips
+       stay current, but the scrubbed fix is not replaced by the live one */
+    if (scrubTime !== null) {
+      paintScrub();
+      return;
+    }
 
     var mapmsg = document.getElementById("mapmsg");
     var p = d.position;
@@ -394,8 +522,31 @@
     }).catch(function () { tick(); });
   });
 
+  /* scrubbing: the slider is an index into the stored window; the right
+     end is "now", so landing there drops back to the live view */
+  document.getElementById("scrub").addEventListener("input", function () {
+    if (!hist.length) return;
+    var idx = parseInt(this.value, 10);
+    if (isNaN(idx)) return;
+    if (idx >= hist.length - 1) {
+      scrubTime = null;
+      renderScrub();
+      tick();
+      return;
+    }
+    scrubTime = hist[idx].time;
+    paintScrub();
+  });
+  document.getElementById("scrublive").addEventListener("click", function () {
+    scrubTime = null;
+    renderScrub();
+    tick();
+  });
+
   initMap();
   tick();
+  loadHistory();
+  setInterval(loadHistory, 30000);
 })();
 </script>
 </body>

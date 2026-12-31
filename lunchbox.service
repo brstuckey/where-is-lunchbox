@@ -9,6 +9,11 @@ User=lunchbox
 # (ufw keeps it LAN-only), and serve on port 8004. Both are env-overridable.
 Environment=BIND=0.0.0.0
 Environment=PORT=8004
+# The 24 h history store lives in the service's state directory: the
+# hardening below makes /opt and the home directory read-only, so without
+# StateDirectory the logger could not persist anything.
+Environment=LUNCHBOX_DATA=/var/lib/lunchbox/history.json
+StateDirectory=lunchbox
 ExecStart=/usr/bin/python3 /opt/lunchbox/lunchbox.py
 Restart=on-failure
 RestartSec=3
