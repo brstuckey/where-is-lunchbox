@@ -19,6 +19,8 @@ A background logger keeps a rolling window of the last 24 h of fixes on
 disk, so the page is served from the app's own cache and almost never needs
 to hit the upstream API — and the history survives restarts.
 
+![Lunchbox on the map, with the 24 h playback slider](images/whereislunchbox.jpg)
+
 Standalone by design: no frameworks, no build step, no pip installs —
 Python 3 standard library on the backend, one HTML file with Leaflet 1.9.4
 (SRI-pinned) on the front.
