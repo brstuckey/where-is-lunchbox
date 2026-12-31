@@ -290,11 +290,29 @@
                    'OpenStreetMap</a> contributors',
     }).addTo(map);
     map.setView([40.7044, -73.9762], 11);  // NY harbor, until first fix
-    /* a user zoom (wheel, pinch, controls, keys) below the follow zoom
-       parks the viewport; programmatic setView moves carry no
-       originalEvent and do not count */
-    map.on("zoomend", function (e) {
-      if (!e.originalEvent) return;
+    /* Leaflet's zoomend carries no "was this you?" marker — a wheel zoom
+       fires it exactly like a programmatic setView — so watch the DOM
+       instead: a wheel, a double-click, a pinch, a zoom-control press,
+       or a +/- key right before a zoom means the user is driving the
+       viewport, and a user zoom below the follow zoom parks it. */
+    var userZoomSeen = 0;
+    function markUserZoom() { userZoomSeen = Date.now(); }
+    var container = map.getContainer();
+    container.addEventListener("wheel", markUserZoom, {passive: true});
+    container.addEventListener("dblclick", markUserZoom);
+    container.addEventListener("touchstart", function (e) {
+      if (e.touches && e.touches.length > 1) markUserZoom();
+    }, {passive: true});
+    container.addEventListener("click", function (e) {
+      if (e.target.closest && e.target.closest(".leaflet-control-zoom")) {
+        markUserZoom();
+      }
+    }, true);   /* capture: the zoom control stops click propagation */
+    container.addEventListener("keydown", function (e) {
+      if (e.key === "+" || e.key === "-" || e.key === "=") markUserZoom();
+    });
+    map.on("zoomend", function () {
+      if (Date.now() - userZoomSeen > 1500) return;   /* not a gesture */
       userZoomedOut = map.getZoom() < FOLLOW_ZOOM;
     });
     /* keep the attribution clear of the bottom overlay stack */
@@ -330,9 +348,11 @@
     var key = p.lat + "," + p.lon;
     if (key !== lastKey) {
       lastKey = key;
-      /* a zoomed-out user keeps their viewport: the marker updates in
-         place instead of the map jumping to the boat */
-      if (!userZoomedOut) {
+      /* playback never moves the viewport: the marker walks the trail
+         while the map stays put. In the live view, a zoomed-out user
+         also keeps their viewport — the marker updates in place instead
+         of the map jumping to the boat. */
+      if (playRaf === null && !userZoomedOut) {
         map.setView([p.lat, p.lon], Math.max(map.getZoom(), FOLLOW_ZOOM),
                     {animate: !noAnim});
       }

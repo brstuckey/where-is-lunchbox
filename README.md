@@ -110,11 +110,13 @@ the trail of the fixes trailing up to it (capped at the newest 400 fixes so
 a very dense window stays cheap to render); the header stats show that
 moment's speed and time. The **▶** button plays the whole window through to
 "now" over 30 seconds (press again to pause; grabbing the slider or the
-**live** button stops it), and the right end of the range — and the **live**
-button — drops back to the live view. The scrub time anchors the view, so
-new fixes arriving underneath simply extend the slider without yanking you
-back to "now". While scrubbing, the 60 s page poll keeps the banners and
-chips current but never replaces the scrubbed fix.
+**live** button stops it); during playback the viewport stays put — the
+marker walks the trail while the map does not move. The right end of the
+range — and the **live** button — drops back to the live view. The scrub
+time anchors the view, so new fixes arriving underneath simply extend the
+slider without yanking you back to "now". While scrubbing, the 60 s page
+poll keeps the banners and chips current but never replaces the scrubbed
+fix.
 
 The map follows the boat only until you zoom out below the follow zoom
 (12): once you have zoomed out, the viewport is yours — the marker keeps
