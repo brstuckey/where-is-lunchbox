@@ -11,7 +11,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
         crossorigin="anonymous"></script>
-<title>Lunchbox</title>
+<title>Where is Lunchbox?</title>
 <style>
   /* ---------- design tokens (from the home-app theme, inlined) --------
      Dark is the default; body.light flips every token. */
@@ -33,81 +33,22 @@
 
   /* ---------- base ---------- */
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; padding: 0; }
+  html, body { margin: 0; padding: 0; height: 100%; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display",
                  "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue",
                  Arial, sans-serif;
     font-size: 16px;
     color: var(--text);
-    min-height: 100vh;
     background: var(--bg);
-    background-attachment: fixed;
+    overflow: hidden;               /* the map is the page; no scroll */
   }
   ::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-  /* the one page container */
-  .wrap { max-width: 760px; margin: 0 auto; padding: 24px 18px 44px; }
-
-  /* ---------- page header: title + status chip ---------- */
-  header { display: flex; align-items: baseline; justify-content: space-between;
-           gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
-  h1 { font-size: 28px; font-weight: 650; letter-spacing: -.4px; margin: 0; }
-  .chip { font-size: 12.5px; color: var(--dim); display: inline-flex;
-          align-items: center; gap: 8px; flex-wrap: wrap; }
-  .chip button { all: unset; cursor: pointer; font-size: 12.5px; color: var(--accent);
-                 padding: 2px 10px; border-radius: 8px;
-                 background: color-mix(in srgb, var(--accent) 16%, transparent); }
-
-  /* ---------- section headings ---------- */
-  h2 { font-size: 19px; font-weight: 620; margin: 30px 0 12px; letter-spacing: -.2px;
-       display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-
-  /* ---------- surfaces ---------- */
-  .card { background: var(--card); border: 1px solid var(--hair);
-          border-radius: var(--r-card); box-shadow: var(--shadow); }
-
-  /* ---------- banners (inline notices) ---------- */
-  .banner { display: none; margin: 10px 0 0; padding: 10px 14px;
-            border-radius: var(--r-panel); font-size: 13px; line-height: 1.45;
-            background: color-mix(in srgb, var(--warn) 16%, transparent);
-            border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); }
-  .banner.show { display: block; }
-  .banner.bad { background: color-mix(in srgb, var(--bad) 16%, transparent);
-                border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
-
-  /* ---------- badges / tags ---------- */
-  .badge { font-size: 11px; font-weight: 600; padding: 2px 9px;
-           border-radius: var(--r-pill); white-space: nowrap;
-           background: color-mix(in srgb, var(--text) 10%, transparent);
-           color: var(--dim); }
-  .badge.accent { background: color-mix(in srgb, var(--accent) 16%, transparent);
-                  color: var(--accent); }
-
-  /* ---------- empty state ---------- */
-  .empty { color: var(--dim); font-size: 14px; background: var(--card);
-           border: 1px dashed var(--hair); border-radius: 14px; padding: 16px;
-           text-align: center; }
-
-  /* ---------- footer ---------- */
-  footer { margin-top: 34px; font-size: 12px; color: var(--dim);
-           text-align: center; }
-
-  /* ---------- phone ---------- */
-  @media (max-width: 700px) {
-    .wrap { padding: 16px 12px 36px; }
-  }
-
-  /* ---------- lunchbox layout ---------- */
-
-  /* identity badges under the title */
-  .idrow { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 14px; }
-
-  /* ---------- map card ---------- */
-  .mapcard { overflow: hidden; position: relative; }
-  #map { height: 56vh; min-height: 320px; background: var(--card2); }
-  .mapmsg { position: absolute; inset: 0; display: none; z-index: 500;
+  /* ---------- full-screen map ---------- */
+  #map { position: fixed; inset: 0; z-index: 0; background: var(--card2); }
+  .mapmsg { position: fixed; inset: 0; display: none; z-index: 400;
             align-items: center; justify-content: center; text-align: center;
             color: var(--dim); font-size: 14px; line-height: 1.5;
             padding: 24px; pointer-events: none; }
@@ -134,9 +75,51 @@
     filter: invert(.92) hue-rotate(180deg) brightness(.95)
             contrast(.9) saturate(.7); }
 
-  /* ---------- position facts ---------- */
+  /* ---------- bottom overlay stack ---------- */
+  .hud { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000;
+         display: flex; flex-direction: column; gap: 10px;
+         width: 100%; max-width: 880px; margin: 0 auto;
+         padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); }
+
+  .card { background: var(--card); border: 1px solid var(--hair);
+          border-radius: var(--r-card); box-shadow: var(--shadow);
+          backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+
+  /* title card: name + registration + refresh */
+  .hud-title { padding: 12px 16px; }
+  .title-row { display: flex; align-items: center; justify-content: space-between;
+               gap: 10px; flex-wrap: wrap; }
+  h1 { font-size: 22px; font-weight: 650; letter-spacing: -.4px; margin: 0;
+       display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .chip { font-size: 12.5px; color: var(--dim); display: inline-flex;
+          align-items: center; gap: 8px; flex-wrap: wrap; }
+  .chip button { all: unset; cursor: pointer; font-size: 12.5px; color: var(--accent);
+                 padding: 3px 12px; border-radius: 8px;
+                 background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .chip button:disabled { opacity: .5; cursor: default; }
+  .idrow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+
+  /* badges / tags */
+  .badge { font-size: 11px; font-weight: 600; padding: 2px 9px;
+           border-radius: var(--r-pill); white-space: nowrap;
+           background: color-mix(in srgb, var(--text) 10%, transparent);
+           color: var(--dim); }
+  .badge.accent { background: color-mix(in srgb, var(--accent) 16%, transparent);
+                  color: var(--accent); }
+
+  /* banners (inline notices) */
+  .banner { display: none; margin: 0; padding: 10px 14px;
+            border-radius: var(--r-panel); font-size: 13px; line-height: 1.45;
+            background: color-mix(in srgb, var(--warn) 16%, transparent);
+            border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); }
+  .banner.show { display: block; }
+  .banner.bad { background: color-mix(in srgb, var(--bad) 16%, transparent);
+                border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+
+  /* facts card */
+  .hud-facts { padding: 12px 16px; }
   .facts { display: grid; gap: 10px;
-           grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+           grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
   .fact { background: var(--card2); border-radius: var(--r-panel);
           padding: 10px 12px; }
   .fact .k { font-size: 11px; color: var(--dim); font-weight: 600;
@@ -145,36 +128,60 @@
   .fact .v { font-size: 16px; font-weight: 600;
              font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .fact .v small { font-size: 12px; color: var(--dim); font-weight: 400; }
+  .empty { color: var(--dim); font-size: 14px; text-align: center;
+           padding: 8px; grid-column: 1 / -1; }
+
+  /* disclaimer + data attribution */
+  .hud-foot { font-size: 11.5px; color: var(--dim); text-align: center;
+              line-height: 1.5; }
+  .hud-foot a { color: var(--accent); }
+
+  /* ---------- phone ---------- */
+  @media (max-width: 700px) {
+    .hud { padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
+           gap: 8px; }
+    h1 { font-size: 19px; white-space: normal; }
+    /* keep the facts to one swipeable row so the map stays visible */
+    .facts { display: flex; overflow-x: auto; gap: 10px;
+             padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+    .fact { min-width: 132px; flex-shrink: 0; }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <h1>Lunchbox</h1>
-    <span class="chip">
-      <span id="updated">loading…</span>
-      <button id="refresh" type="button">refresh</button>
-    </span>
-  </header>
-  <div class="idrow">
-    <span class="badge accent">LUNCHBOX</span>
-    <span class="badge">MMSI 367776270</span>
-    <span class="badge">WDJ4295</span>
-  </div>
+<div id="map"></div>
+<div class="mapmsg" id="mapmsg"></div>
+
+<div class="hud">
   <div class="banner" id="err"></div>
   <div class="banner" id="staleb"></div>
 
-  <div class="mapcard card">
-    <div id="map"></div>
-    <div class="mapmsg" id="mapmsg"></div>
+  <div class="card hud-title">
+    <div class="title-row">
+      <h1>🛥️ Where is Lunchbox?</h1>
+      <span class="chip">
+        <span id="updated">loading…</span>
+        <button id="refresh" type="button">refresh</button>
+      </span>
+    </div>
+    <div class="idrow">
+      <span class="badge">MMSI 367776270</span>
+      <span class="badge">WDJ4295</span>
+    </div>
   </div>
 
-  <h2>Position details</h2>
-  <div class="facts" id="facts"><div class="empty">Loading…</div></div>
+  <div class="card hud-facts">
+    <div class="facts" id="facts"><div class="empty">Loading…</div></div>
+  </div>
 
-  <footer>data: <a href="https://openwaters.io/ais/vessels/367776270-lunchbox"
-    >Open Waters AIS</a> · cached 5 min · press refresh for the latest</footer>
+  <div class="hud-foot">
+    data: <a href="https://openwaters.io/ais/vessels/367776270-lunchbox"
+      >Open Waters AIS</a> · cached 5 min · press refresh for the latest<br>
+    This page is not associated with
+    <a href="https://www.ferry.nyc/" target="_blank" rel="noopener">Ferry NYC</a>.
+  </div>
 </div>
+
 <script>
 (function () {
   "use strict";
@@ -223,6 +230,8 @@
                    'OpenStreetMap</a> contributors',
     }).addTo(map);
     map.setView([40.7044, -73.9762], 11);  // NY harbor, until first fix
+    /* keep the attribution clear of the bottom overlay stack */
+    if (map.attributionControl) map.attributionControl.setPosition("topright");
     mapOk = true;
     return true;
   }
