@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin="anonymous">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin="anonymous"></script>
+<title>Lunchbox</title>
+<style>
+  /* ---------- design tokens (from the home-app theme, inlined) --------
+     Dark is the default; body.light flips every token. */
+  :root {
+    --text: #f1f4f9;  --dim: rgba(241,244,249,.58);
+    --card: rgba(255,255,255,.07);  --card2: rgba(255,255,255,.11);
+    --hair: rgba(255,255,255,.13);  --shadow: 0 2px 12px rgba(0,0,0,.20);
+    --accent: #64d2ff;  --ok: #30d158;  --warn: #ff9f0a;  --bad: #ff453a;
+    --r-card: 16px;  --r-panel: 12px;  --r-ctl: 10px;  --r-pill: 999px;
+    --bg: linear-gradient(180deg,#14161f 0%,#1d2130 55%,#161927 100%);
+  }
+  body.light {
+    --text: #1c2230;  --dim: rgba(28,34,48,.62);
+    --card: rgba(255,255,255,.78);  --card2: rgba(255,255,255,.95);
+    --hair: rgba(28,34,48,.13);  --shadow: 0 2px 12px rgba(28,34,48,.10);
+    --accent: #0a7dff;  --ok: #248a3d;  --warn: #b25000;  --bad: #d70015;
+    --bg: linear-gradient(180deg,#f5f5f7 0%,#ececf1 55%,#f3f3f6 100%);
+  }
+
+  /* ---------- base ---------- */
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display",
+                 "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue",
+                 Arial, sans-serif;
+    font-size: 16px;
+    color: var(--text);
+    min-height: 100vh;
+    background: var(--bg);
+    background-attachment: fixed;
+  }
+  ::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* the one page container */
+  .wrap { max-width: 760px; margin: 0 auto; padding: 24px 18px 44px; }
+
+  /* ---------- page header: title + status chip ---------- */
+  header { display: flex; align-items: baseline; justify-content: space-between;
+           gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+  h1 { font-size: 28px; font-weight: 650; letter-spacing: -.4px; margin: 0; }
+  .chip { font-size: 12.5px; color: var(--dim); display: inline-flex;
+          align-items: center; gap: 8px; flex-wrap: wrap; }
+  .chip button { all: unset; cursor: pointer; font-size: 12.5px; color: var(--accent);
+                 padding: 2px 10px; border-radius: 8px;
+                 background: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+  /* ---------- section headings ---------- */
+  h2 { font-size: 19px; font-weight: 620; margin: 30px 0 12px; letter-spacing: -.2px;
+       display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+
+  /* ---------- surfaces ---------- */
+  .card { background: var(--card); border: 1px solid var(--hair);
+          border-radius: var(--r-card); box-shadow: var(--shadow); }
+
+  /* ---------- banners (inline notices) ---------- */
+  .banner { display: none; margin: 10px 0 0; padding: 10px 14px;
+            border-radius: var(--r-panel); font-size: 13px; line-height: 1.45;
+            background: color-mix(in srgb, var(--warn) 16%, transparent);
+            border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); }
+  .banner.show { display: block; }
+  .banner.bad { background: color-mix(in srgb, var(--bad) 16%, transparent);
+                border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+
+  /* ---------- badges / tags ---------- */
+  .badge { font-size: 11px; font-weight: 600; padding: 2px 9px;
+           border-radius: var(--r-pill); white-space: nowrap;
+           background: color-mix(in srgb, var(--text) 10%, transparent);
+           color: var(--dim); }
+  .badge.accent { background: color-mix(in srgb, var(--accent) 16%, transparent);
+                  color: var(--accent); }
+
+  /* ---------- empty state ---------- */
+  .empty { color: var(--dim); font-size: 14px; background: var(--card);
+           border: 1px dashed var(--hair); border-radius: 14px; padding: 16px;
+           text-align: center; }
+
+  /* ---------- footer ---------- */
+  footer { margin-top: 34px; font-size: 12px; color: var(--dim);
+           text-align: center; }
+
+  /* ---------- phone ---------- */
+  @media (max-width: 700px) {
+    .wrap { padding: 16px 12px 36px; }
+  }
+
+  /* ---------- lunchbox layout ---------- */
+
+  /* identity badges under the title */
+  .idrow { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 14px; }
+
+  /* ---------- map card ---------- */
+  .mapcard { overflow: hidden; position: relative; }
+  #map { height: 56vh; min-height: 320px; background: var(--card2); }
+  .mapmsg { position: absolute; inset: 0; display: none; z-index: 500;
+            align-items: center; justify-content: center; text-align: center;
+            color: var(--dim); font-size: 14px; line-height: 1.5;
+            padding: 24px; pointer-events: none; }
+  .mapmsg.show { display: flex; }
+
+  /* the boat marker: an emoji in an accent circle */
+  .boatmark { width: 40px; height: 40px; border-radius: 50%;
+              background: var(--accent); border: 3px solid #fff;
+              box-shadow: 0 2px 10px rgba(0,0,0,.35);
+              display: flex; align-items: center; justify-content: center;
+              font-size: 19px; line-height: 1; }
+
+  /* Leaflet chrome, themed */
+  .leaflet-container { font: inherit; background: var(--card2); }
+  .leaflet-bar a, .leaflet-bar a:hover {
+    background: var(--card2); color: var(--text);
+    border-bottom: 1px solid var(--hair); }
+  .leaflet-control-attribution {
+    background: color-mix(in srgb, var(--card2) 82%, transparent) !important;
+    color: var(--dim) !important; font-size: 10px; }
+  .leaflet-control-attribution a { color: var(--accent) !important; }
+  /* darken the OSM tiles in dark mode */
+  body:not(.light) .leaflet-tile {
+    filter: invert(.92) hue-rotate(180deg) brightness(.95)
+            contrast(.9) saturate(.7); }
+
+  /* ---------- position facts ---------- */
+  .facts { display: grid; gap: 10px;
+           grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .fact { background: var(--card2); border-radius: var(--r-panel);
+          padding: 10px 12px; }
+  .fact .k { font-size: 11px; color: var(--dim); font-weight: 600;
+             text-transform: uppercase; letter-spacing: .4px;
+             margin-bottom: 4px; }
+  .fact .v { font-size: 16px; font-weight: 600;
+             font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .fact .v small { font-size: 12px; color: var(--dim); font-weight: 400; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Lunchbox</h1>
+    <span class="chip">
+      <span id="updated">loading…</span>
+      <button id="refresh" type="button">refresh</button>
+    </span>
+  </header>
+  <div class="idrow">
+    <span class="badge accent">LUNCHBOX</span>
+    <span class="badge">MMSI 367776270</span>
+    <span class="badge">WDJ4295</span>
+  </div>
+  <div class="banner" id="err"></div>
+  <div class="banner" id="staleb"></div>
+
+  <div class="mapcard card">
+    <div id="map"></div>
+    <div class="mapmsg" id="mapmsg"></div>
+  </div>
+
+  <h2>Position details</h2>
+  <div class="facts" id="facts"><div class="empty">Loading…</div></div>
+
+  <footer>data: <a href="https://openwaters.io/ais/vessels/367776270-lunchbox"
+    >Open Waters AIS</a> · cached 5 min · press refresh for the latest</footer>
+</div>
+<script>
+(function () {
+  "use strict";
+  var map = null, marker = null, trail = [], lastKey = "", timer = null,
+      mapOk = false;
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function ago(ts) {
+    if (!ts) return "";
+    var s = Math.max(0, Math.round(Date.now() / 1000 - ts));
+    if (s < 60) return s + "s ago";
+    if (s < 3600) return Math.round(s / 60) + "m ago";
+    if (s < 86400) {
+      var h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+      return h + "h " + (m < 10 ? "0" : "") + m + "m ago";
+    }
+    return Math.round(s / 86400) + "d ago";
+  }
+  function navText(n) {
+    var m = {0: "Under way — engine", 1: "At anchor",
+             2: "Not under command", 3: "Restricted manoeuvrability",
+             4: "Constrained by draught", 5: "Moored", 6: "Aground",
+             8: "Under way — sail", 15: "Not defined"};
+    return (n == null) ? "—" : (m[n] || "code " + n);
+  }
+  function num(v, dp) {
+    return (v == null || !isFinite(v)) ? "—" : Number(v).toFixed(dp);
+  }
+
+  function initMap() {
+    if (typeof L === "undefined") {
+      var mm = document.getElementById("mapmsg");
+      mm.className = "mapmsg show";
+      mm.textContent = "the map library could not load — " +
+                       "check the internet connection";
+      return false;
+    }
+    map = L.map("map", {zoomControl: true});
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">' +
+                   'OpenStreetMap</a> contributors',
+    }).addTo(map);
+    map.setView([40.7044, -73.9762], 11);  // NY harbor, until first fix
+    mapOk = true;
+    return true;
+  }
+
+  function placeBoat(p) {
+    var icon = L.divIcon({
+      className: "",
+      html: '<div class="boatmark">🛥️</div>',
+      iconSize: [40, 40], iconAnchor: [20, 20], popupAnchor: [0, -18],
+    });
+    if (!marker) {
+      marker = L.marker([p.lat, p.lon], {icon: icon}).addTo(map);
+    } else {
+      marker.setLatLng([p.lat, p.lon]);
+      marker.setIcon(icon);
+    }
+    marker.bindPopup(
+      "<b>Lunchbox</b><br>" + esc(p.name || "LUNCHBOX") +
+      (p.seen ? "<br>last AIS report " +
+        esc(new Date(p.seen).toLocaleString([], {
+          month: "short", day: "numeric",
+          hour: "numeric", minute: "2-digit"})) : "") +
+      "<br><small>" + num(p.lat, 5) + ", " + num(p.lon, 5) + "</small>");
+    var key = p.lat + "," + p.lon;
+    if (key !== lastKey) {
+      map.setView([p.lat, p.lon], Math.max(map.getZoom(), 12));
+      lastKey = key;
+    }
+  }
+
+  /* The trail: the last positions heard, drawn as one segment per pair
+     of fixes whose opacity ramps from semi-transparent (oldest) to
+     fully opaque (newest) — the fade shows how old each fix is without
+     the oldest parts vanishing. Points come back oldest-first, so
+     index along the line == age. The color is a fixed high-contrast
+     magenta and the line is dotted: the accent color and a solid thin
+     stroke were nearly invisible on light-mode map tiles. */
+  var TRAIL_COLOR = "#ff2d95";   // fixed, theme-independent: pops on light and dark tiles
+  var TRAIL_MIN_OPACITY = 0.5;   // floor so the oldest fix is still clearly visible
+
+  function drawTrack(pts) {
+    if (!map) return;
+    for (var i = 0; i < trail.length; i++) map.removeLayer(trail[i]);
+    trail = [];
+    if (!pts || pts.length < 2) return;   // fewer than two fixes: no line
+    var n = pts.length;
+    for (var j = 0; j < n - 1; j++) {
+      var frac = (n === 2) ? 1 : j / (n - 2);   // 0 oldest -> 1 newest
+      var seg = L.polyline([[pts[j].lat, pts[j].lon],
+                            [pts[j + 1].lat, pts[j + 1].lon]], {
+        color: TRAIL_COLOR, weight: 6, opacity: 1,
+        dashArray: "1 11",          // round caps + tiny dash = dots
+        lineCap: "round", lineJoin: "round",
+      }).addTo(map);
+      var el = seg.getElement();
+      if (el) {
+        el.setAttribute("stroke-opacity",
+          TRAIL_MIN_OPACITY + (1 - TRAIL_MIN_OPACITY) * frac);
+      }
+      trail.push(seg);
+    }
+  }
+
+  function fact(k, v) {
+    return '<div class="fact"><div class="k">' + k + '</div>' +
+           '<div class="v">' + v + "</div></div>";
+  }
+  function fillFacts(p, locating) {
+    var el = document.getElementById("facts");
+    if (!p) {
+      el.innerHTML = '<div class="empty">' +
+        (locating ? "Locating Lunchbox…" :
+         "No position heard from Lunchbox yet.") + "</div>";
+      return;
+    }
+    var seen = p.seen ? new Date(p.seen) : null;
+    var sog = (p.sog == null || p.sog > 102) ? null : p.sog;   // AIS sentinel
+    var cog = (p.cog != null && p.cog >= 0 && p.cog < 360) ? p.cog : null;
+    var hdg = (p.heading != null && p.heading >= 0 && p.heading < 512)
+              ? p.heading : null;
+    el.innerHTML =
+      fact("Speed", sog == null ? "—" :
+        num(sog, 1) + " <small>kn</small>") +
+      fact("Course", cog == null ? "—" : num(cog, 0) + "°") +
+      fact("Heading", hdg == null ? "—" : num(hdg, 0) + "°") +
+      fact("Status", esc(navText(p.nav_status))) +
+      (p.destination ? fact("Destination", esc(p.destination)) : "") +
+      fact("Position", num(p.lat, 5) + ", " + num(p.lon, 5)) +
+      fact("Last heard",
+        seen ? esc(seen.toLocaleString([], {
+                   weekday: "short", month: "short", day: "numeric",
+                   hour: "numeric", minute: "2-digit"})) +
+               ' <small>' + ago(seen.getTime() / 1000) + "</small>"
+             : "—");
+  }
+
+  function render(d) {
+    var err = document.getElementById("err");
+    var msgs = [];
+    if (d.error) {
+      msgs.push(esc(d.error) +
+        (d.position ? " (showing last known position)" : ""));
+    }
+    err.className = msgs.length ? "banner show" : "banner";
+    err.textContent = msgs.join(" · ");
+
+    /* stale cache + a refresh running: keep showing the last known
+       position while it updates */
+    var staleB = document.getElementById("staleb");
+    var showing = d.stale && d.refreshing;
+    staleB.className = showing ? "banner show" : "banner";
+    if (showing) {
+      staleB.textContent = "🛥 showing last known position — updating…";
+    }
+
+    document.getElementById("updated").textContent =
+      d.fetched_at ? "cache " + ago(d.fetched_at) : "never updated";
+    document.getElementById("refresh").disabled = !!d.refreshing;
+
+    var mapmsg = document.getElementById("mapmsg");
+    var p = d.position;
+    if (p) {
+      if (mapOk) mapmsg.className = "mapmsg";
+      if (map) placeBoat(p);
+      fillFacts(p, false);
+    } else {
+      fillFacts(null, d.refreshing);
+      if (mapOk) {
+        mapmsg.className = "mapmsg show";
+        mapmsg.textContent = d.refreshing
+          ? "Locating Lunchbox…"
+          : (d.error
+              ? "No position right now — press refresh to try again."
+              : "No position heard from Lunchbox yet.");
+      }
+    }
+    drawTrack(d.track);
+  }
+
+  function tick() {
+    fetch("api/position", {cache: "no-store"}).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function (d) {
+      render(d);
+      clearTimeout(timer);
+      /* poll fast while a refresh runs, gently otherwise */
+      timer = setTimeout(tick, d.refreshing ? 2000 : 60000);
+    }).catch(function (e) {
+      var err = document.getElementById("err");
+      err.className = "banner show bad";
+      err.textContent = "cannot reach the lunchbox backend: " + e;
+      clearTimeout(timer);
+      timer = setTimeout(tick, 10000);
+    });
+  }
+
+  document.getElementById("refresh").addEventListener("click", function () {
+    this.disabled = true;
+    fetch("api/refresh", {cache: "no-store"}).then(function (r) {
+      return r.json();
+    }).then(function (d) {
+      render(d);
+      clearTimeout(timer);
+      timer = setTimeout(tick, 2000);
+    }).catch(function () { tick(); });
+  });
+
+  initMap();
+  tick();
+})();
+</script>
+</body>
+</html>

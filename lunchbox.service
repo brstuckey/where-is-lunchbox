@@ -1,0 +1,28 @@
+[Unit]
+Description=Lunchbox boat tracker: AIS position map
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=stuckey
+# Standalone on appserver-ai: bind all interfaces so the LAN can reach it
+# (ufw keeps it LAN-only), and serve on port 8004. Both are env-overridable.
+Environment=BIND=0.0.0.0
+Environment=PORT=8004
+ExecStart=/usr/bin/python3 /opt/lunchbox/lunchbox.py
+Restart=on-failure
+RestartSec=3
+# Sandbox hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
