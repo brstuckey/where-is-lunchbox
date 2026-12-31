@@ -243,8 +243,17 @@
      the map stays where they put it — the marker keeps moving, the
      viewport does not. Zooming back in resumes following. */
   var FOLLOW_ZOOM = 12, userZoomedOut = false;
-  /* The play button walks the window to "now" over PLAY_MS ms. */
-  var PLAY_MS = 10000, playTimer = null, playStart = 0, playFrom = 0;
+  /* The play button walks the window to "now" over PLAY_MS ms, repainted
+     on animation frames (not a timer tick) so the motion is smooth. */
+  var PLAY_MS = 30000, playRaf = null, playStart = 0, playFrom = 0,
+      playIdx = -1;
+  /* The trail window: at most this many fixes drawn behind the boat. */
+  var TRAIL_WINDOW = 400;
+  /* Which view the trail layers currently belong to: "hist" (a slice of
+     the stored window, trailBase = the hist index of its oldest point),
+     "other" (the live trail list), or null before the first draw.
+     Playback grows the trail incrementally only while it is "hist". */
+  var trailSrc = null, trailBase = -1;
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -294,17 +303,22 @@
     return true;
   }
 
+  /* The boat icon never changes, so it is built once and reused — the
+     playback repaints the marker many times a second, and rebuilding the
+     icon element each time was one of the jerks. */
+  var boatIcon = null;
   function placeBoat(p, noAnim) {
-    var icon = L.divIcon({
-      className: "",
-      html: '<div class="boatmark">🛥️</div>',
-      iconSize: [40, 40], iconAnchor: [20, 20], popupAnchor: [0, -18],
-    });
+    if (!boatIcon) {
+      boatIcon = L.divIcon({
+        className: "",
+        html: '<div class="boatmark">🛥️</div>',
+        iconSize: [40, 40], iconAnchor: [20, 20], popupAnchor: [0, -18],
+      });
+    }
     if (!marker) {
-      marker = L.marker([p.lat, p.lon], {icon: icon}).addTo(map);
+      marker = L.marker([p.lat, p.lon], {icon: boatIcon}).addTo(map);
     } else {
       marker.setLatLng([p.lat, p.lon]);
-      marker.setIcon(icon);
     }
     marker.bindPopup(
       "<b>Lunchbox</b><br>" + esc(p.name || "LUNCHBOX") +
@@ -339,6 +353,8 @@
     if (!map) return;
     for (var i = 0; i < trail.length; i++) map.removeLayer(trail[i]);
     trail = [];
+    trailSrc = "other";        /* these layers belong to the live list */
+    trailBase = -1;
     if (!pts || pts.length < 2) return;   // fewer than two fixes: no line
     var n = pts.length;
     for (var j = 0; j < n - 1; j++) {
@@ -412,6 +428,7 @@
       return r.json();
     }).then(function (d) {
       hist = d.fixes || [];
+      trailSrc = null;   /* the trail layers belong to the old window */
       renderScrub();
       if (scrubTime !== null) paintScrub();
     }).catch(function () { /* keep the history we already have */ });
@@ -459,24 +476,60 @@
     if (idx < 0) idx = hist.length - 1;
     var f = hist[idx];
     placeBoat({lat: f.lat, lon: f.lon, seen: f.time, sog: f.sog},
-              playTimer !== null);
+              playRaf !== null);
     fillHeaderStats({sog: f.sog, seen: f.time}, false);
-    /* the trailing fixes up to the scrub point, capped so a very dense
-       window stays cheap to render */
-    drawTrack(hist.slice(Math.max(0, idx - 399), idx + 1));
+    /* The trailing fixes up to the scrub point, capped so a very dense
+       window stays cheap to render. Playback grows the trail
+       incrementally — append the few new segments, drop the ones that
+       fall behind the window — instead of rebuilding all of them on
+       every frame; rebuilding a few hundred SVG polylines per frame was
+       the jerk. Anything else (a scrub, the live view) redraws the trail
+       whole, fade and all. */
+    var from = Math.max(0, idx + 1 - TRAIL_WINDOW);
+    if (playRaf !== null && trailSrc === "hist" && trailBase >= 0 &&
+        from >= trailBase && idx >= trailBase + trail.length - 1) {
+      var j0 = trailBase + Math.max(0, trail.length - 1);
+      for (var j = j0; j < idx; j++) addTrailSeg(j);
+      while (trailBase < from && trail.length) {
+        map.removeLayer(trail[0]);
+        trail.shift();
+        trailBase++;
+      }
+    } else {
+      drawTrack(hist.slice(from, idx + 1));
+      trailSrc = "hist";
+      trailBase = from;
+    }
     renderScrub();
+  }
+
+  /* One trail segment between hist fixes j and j+1 at full opacity: the
+     newest stretch is the most opaque part of the fade, and during
+     playback the older segments keep the opacity they were drawn with
+     until the next whole redraw. */
+  function addTrailSeg(j) {
+    var seg = L.polyline([[hist[j].lat, hist[j].lon],
+                          [hist[j + 1].lat, hist[j + 1].lon]], {
+      color: TRAIL_COLOR, weight: 6, opacity: 1,
+      dashArray: "1 11",
+      lineCap: "round", lineJoin: "round",
+    }).addTo(map);
+    var el = seg.getElement();
+    if (el) el.setAttribute("stroke-opacity", "1");
+    trail.push(seg);
   }
 
   /* ---- playback ---- */
 
   function playStop() {
-    if (playTimer) { clearInterval(playTimer); playTimer = null; }
+    if (playRaf !== null) { cancelAnimationFrame(playRaf); playRaf = null; }
     var b = document.getElementById("scrubplay");
     b.textContent = "▶";
     b.setAttribute("aria-label", "Play 24-hour playback");
   }
 
   function playTick() {
+    if (playRaf === null) return;          /* stopped between frames */
     var n = hist.length;
     if (n < 2) { playStop(); renderScrub(); return; }
     var frac = (Date.now() - playStart) / PLAY_MS;
@@ -489,21 +542,26 @@
       return;
     }
     var idx = Math.round(playFrom + (n - 1 - playFrom) * frac);
-    scrubTime = hist[idx].time;
-    paintScrub();
+    if (idx !== playIdx) {
+      /* repaint only when the walk reaches a new fix */
+      playIdx = idx;
+      scrubTime = hist[idx].time;
+      paintScrub();
+    }
+    playRaf = requestAnimationFrame(playTick);
   }
 
   function playToggle() {
-    if (playTimer) { playStop(); return; }   /* pause where we are */
+    if (playRaf !== null) { playStop(); return; }   /* pause where we are */
     if (hist.length < 2) return;
     /* resume from wherever we are, or from the beginning when live */
     playFrom = scrubTime === null ? 0 : idxForTime(scrubTime);
     playStart = Date.now();
-    playTimer = setInterval(playTick, 100);
+    playIdx = -1;
     var b = document.getElementById("scrubplay");
     b.textContent = "⏸";
     b.setAttribute("aria-label", "Pause playback");
-    playTick();
+    playRaf = requestAnimationFrame(playTick);
   }
 
   function render(d) {

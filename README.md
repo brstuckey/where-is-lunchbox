@@ -109,7 +109,7 @@ The slider at the bottom scrubs through the stored window served by
 the trail of the fixes trailing up to it (capped at the newest 400 fixes so
 a very dense window stays cheap to render); the header stats show that
 moment's speed and time. The **▶** button plays the whole window through to
-"now" over 10 seconds (press again to pause; grabbing the slider or the
+"now" over 30 seconds (press again to pause; grabbing the slider or the
 **live** button stops it), and the right end of the range — and the **live**
 button — drops back to the live view. The scrub time anchors the view, so
 new fixes arriving underneath simply extend the slider without yanking you
