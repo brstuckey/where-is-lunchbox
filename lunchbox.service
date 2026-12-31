@@ -4,7 +4,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=stuckey
+User=lunchbox
 # Standalone: bind all interfaces so the LAN can reach it
 # (ufw keeps it LAN-only), and serve on port 8004. Both are env-overridable.
 Environment=BIND=0.0.0.0

@@ -83,7 +83,7 @@ the position.
 - `index.html` — the page (Leaflet 1.9.4 + OpenStreetMap tiles via unpkg,
   SRI-pinned; design tokens + base styles inlined)
 - `favicon.svg`
-- `lunchbox.service` — systemd unit (hardened; runs as an unprivileged user)
+- `lunchbox.service` — systemd unit (hardened; runs as a dedicated `lunchbox` user)
 
 ## Running
 
