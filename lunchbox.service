@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 User=stuckey
-# Standalone on appserver-ai: bind all interfaces so the LAN can reach it
+# Standalone: bind all interfaces so the LAN can reach it
 # (ufw keeps it LAN-only), and serve on port 8004. Both are env-overridable.
 Environment=BIND=0.0.0.0
 Environment=PORT=8004

@@ -83,7 +83,7 @@ the position.
 - `index.html` — the page (Leaflet 1.9.4 + OpenStreetMap tiles via unpkg,
   SRI-pinned; design tokens + base styles inlined)
 - `favicon.svg`
-- `lunchbox.service` — systemd unit (hardened; runs as `stuckey`)
+- `lunchbox.service` — systemd unit (hardened; runs as an unprivileged user)
 
 ## Running
 
@@ -97,7 +97,7 @@ OW_API_KEY=... PORT=8080 python3 lunchbox.py
 Or put the key in a mode-600 `apikey` file next to `lunchbox.py` and just
 run `python3 lunchbox.py`.
 
-As a service (production — this is how appserver-ai runs it):
+As a service (production — this is how I run it on my server):
 
 ```sh
 sudo cp lunchbox.py index.html favicon.svg /opt/lunchbox/
