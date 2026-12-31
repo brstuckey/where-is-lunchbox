@@ -18,7 +18,8 @@
 
 A single-page app that shows the last known AIS position of the boat
 **Lunchbox** (MMSI 367776270, call sign WDJ4295) on an OpenStreetMap map,
-with a trail of recent fixes, a facts grid, and a refresh button.
+with a trail of recent fixes, header stats (last seen, speed), and a
+refresh button.
 
 Data source: Open Waters AIS (https://openwaters.io/ais/), which serves a
 vessel's last known state as a GeoJSON feature, however long ago it was
