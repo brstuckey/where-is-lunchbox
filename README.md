@@ -1,19 +1,19 @@
 # Lunchbox — where is the boat?
 
 A single-page web app that shows the last known AIS position of the boat
-**Lunchbox** (MMSI 367776270, call sign WDJ4295) on an OpenStreetMap map:
+**Lunchbox** (MMSI 367776270, call sign WDJ4295) on a full-screen
+OpenStreetMap map:
 
 - a boat marker at the last-known position,
-- a dotted trail of the last ~10 AIS fixes heard,
-- a facts grid (speed, course, heading, nav status, destination, position,
-  last-heard time),
-- a refresh button and automatic background polling,
+- a dotted trail of the last ~20 AIS fixes heard,
+- a header with the vessel's registration (MMSI / call sign), when it was
+  last seen and its speed, plus a refresh button,
 - graceful degradation when the upstream API is slow, failing, or the boat
   simply hasn't reported.
 
-Standalone rebuild of the Lunchbox app from the home-app platform: no
-frameworks, no build step, no pip installs — Python 3 standard library on
-the backend, one HTML file with Leaflet 1.9.4 (SRI-pinned) on the front.
+Standalone by design: no frameworks, no build step, no pip installs —
+Python 3 standard library on the backend, one HTML file with Leaflet 1.9.4
+(SRI-pinned) on the front.
 
 ## Data
 
