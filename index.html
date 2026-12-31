@@ -246,8 +246,7 @@
   /* The play button walks the window to "now" over PLAY_MS ms at a
      constant rate through the window's clock (time-scaled, like the
      slider), repainted on animation frames so the motion is smooth. */
-  var PLAY_MS = 30000, playRaf = null, playStart = 0, playFromTs = 0,
-      playIdx = -1;
+  var PLAY_MS = 30000, playRaf = null, playStart = 0, playFromTs = 0;
   /* The trail window: at most this many fixes drawn behind the boat. */
   var TRAIL_WINDOW = 400;
   /* Which view the trail layers currently belong to: "hist" (a slice of
@@ -376,6 +375,7 @@
     trail = [];
     trailSrc = "other";        /* these layers belong to the live list */
     trailBase = -1;
+    clearHeadSeg();             /* the live view has no interpolated head */
     if (!pts || pts.length < 2) return;   // fewer than two fixes: no line
     var n = pts.length;
     for (var j = 0; j < n - 1; j++) {
@@ -500,15 +500,36 @@
         : fmtTime(f.time);
   }
 
-  /* Draw the playback view: the boat at the scrubbed fix, the trail of
-     the fixes trailing up to it, and the header stats from that moment. */
+  /* Draw the playback view: the boat gliding between the fixes that
+     bracket the scrubbed moment, the trail of the fixes trailing up to
+     it, and the header stats from that moment. */
   function paintScrub() {
     if (!hist.length) return;
     var idx = idxForTime(scrubTime);
     if (idx < 0) idx = hist.length - 1;
     var f = hist[idx];
-    placeBoat({lat: f.lat, lon: f.lon, seen: f.time, sog: f.sog},
-              playRaf !== null);
+    /* Glide the boat between the two fixes that bracket the scrubbed
+       moment instead of hopping fix to fix: the position is interpolated
+       by the fraction of the gap the moment has covered, so playback
+       moves at the speed the AIS fixes imply — smoothly, however sparse
+       or dense the reports are. */
+    var mid = null;
+    var next = hist[idx + 1];
+    if (next) {
+      var t0 = Date.parse(f.time), t1 = Date.parse(next.time);
+      var gap = t1 > t0
+        ? Math.min(1, Math.max(0, (Date.parse(scrubTime) - t0) / (t1 - t0)))
+        : 1;
+      if (gap > 0) {
+        mid = {
+          lat: f.lat + (next.lat - f.lat) * gap,
+          lon: f.lon + (next.lon - f.lon) * gap,
+          seen: f.time,
+          sog: f.sog,
+        };
+      }
+    }
+    placeBoat(mid || f, playRaf !== null);
     fillHeaderStats({sog: f.sog, seen: f.time}, false);
     /* The trailing fixes up to the scrub point, capped so a very dense
        window stays cheap to render. Playback grows the trail
@@ -532,7 +553,31 @@
       trailSrc = "hist";
       trailBase = from;
     }
+    /* the trail's head: a partial segment from the last discrete fix to
+       the interpolated boat, so the trail reaches the marker instead of
+       stopping short of it */
+    if (mid) setHeadSeg(f, mid); else clearHeadSeg();
     renderScrub();
+  }
+
+  /* The head segment (see paintScrub): one polyline, updated in place —
+     never part of the incremental trail list. */
+  var headSeg = null;
+  function setHeadSeg(from, to) {
+    if (!map) return;
+    if (!headSeg) {
+      headSeg = L.polyline([[from.lat, from.lon], [to.lat, to.lon]], {
+        color: TRAIL_COLOR, weight: 6, opacity: 1,
+        dashArray: "1 11", lineCap: "round", lineJoin: "round",
+      }).addTo(map);
+      var el = headSeg.getElement();
+      if (el) el.setAttribute("stroke-opacity", "1");
+    } else {
+      headSeg.setLatLngs([[from.lat, from.lon], [to.lat, to.lon]]);
+    }
+  }
+  function clearHeadSeg() {
+    if (headSeg) { map.removeLayer(headSeg); headSeg = null; }
   }
 
   /* One trail segment between hist fixes j and j+1 at full opacity: the
@@ -573,20 +618,16 @@
       tick();
       return;
     }
-    /* the walk advances at a constant rate through the window's clock —
-       time-scaled, like the slider — however the fixes are bunched */
+    /* The walk advances at a constant rate through the window's clock —
+       time-scaled, like the slider — however the fixes are bunched. The
+       view is repainted every frame: the boat glides between fixes, so
+       the marker moves continuously, not just when a new fix is
+       reached. (The trail underneath grows incrementally, so a frame
+       costs a marker nudge and the odd new segment, not a redraw.) */
     var e1 = epochOf(hist[n - 1].time);
     var ts = playFromTs + (e1 - playFromTs) * frac;
     scrubTime = new Date(ts * 1000).toISOString();
-    var idx = idxForTime(scrubTime);
-    if (idx < 0) idx = 0;
-    if (idx !== playIdx) {
-      /* repaint the marker and trail only when a new fix is reached */
-      playIdx = idx;
-      paintScrub();
-    } else {
-      renderScrub();   /* keep the thumb moving through a quiet stretch */
-    }
+    paintScrub();
     playRaf = requestAnimationFrame(playTick);
   }
 
@@ -597,7 +638,6 @@
     var fromIdx = scrubTime === null ? 0 : idxForTime(scrubTime);
     playFromTs = epochOf(hist[fromIdx].time);
     playStart = Date.now();
-    playIdx = -1;
     var b = document.getElementById("scrubplay");
     b.textContent = "⏸";
     b.setAttribute("aria-label", "Pause playback");

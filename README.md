@@ -114,9 +114,11 @@ to that moment and draws the trail of the fixes trailing up to it (capped
 at the newest 400 fixes so a very dense window stays cheap to render); the
 header stats show that moment's speed and time. The **▶** button plays the
 whole window through to "now" over 30 seconds at a constant rate through
-the window's clock (press again to pause; grabbing the slider or the
-**live** button stops it); during playback the viewport stays put — the
-marker walks the trail while the map does not move. The right end of the
+the window's clock, with the boat's position interpolated between the AIS
+fixes that bracket each moment so it glides continuously instead of hopping
+fix to fix (press again to pause; grabbing the slider or the **live**
+button stops it); during playback the viewport stays put — the marker walks
+the trail while the map does not move. The right end of the
 range — and the **live** button — drops back to the live view. The scrub
 time anchors the view, so new fixes arriving underneath simply extend the
 slider without yanking you back to "now". While scrubbing, the 60 s page
