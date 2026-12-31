@@ -132,7 +132,17 @@ following.
 
 ## Files
 
-- `lunchbox.py` — backend (stdlib only; `AppHandler` plumbing inlined)
+The backend is a few stdlib-only modules beside the page — no build step,
+no packages to install; copy them all next to each other and run
+`lunchbox.py`:
+
+- `lunchbox.py` — the app's core: the serving cache, the background logger,
+  the routes, and the entry point
+- `config.py` — every env-var-derived constant in one place
+- `httpapp.py` — the shared HTTP plumbing (`AppHandler`)
+- `openwaters.py` — the Open Waters AIS client (key, headers, the two
+  vessel endpoints, timestamp helpers)
+- `history.py` — the persisted 24 h store (dedupe, prune, atomic save)
 - `index.html` — the page (Leaflet 1.9.4 + OpenStreetMap tiles via unpkg,
   SRI-pinned; design tokens + base styles inlined)
 - `favicon.svg`
@@ -155,7 +165,7 @@ run `python3 lunchbox.py`.
 As a service (production — this is how I run it on my server):
 
 ```sh
-sudo cp lunchbox.py index.html favicon.svg /opt/lunchbox/
+sudo cp *.py index.html favicon.svg /opt/lunchbox/
 # put the Open Waters key in /opt/lunchbox/apikey (mode 600, owned by the
 # service user) — never commit it
 sudo cp lunchbox.service /etc/systemd/system/
