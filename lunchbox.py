@@ -185,6 +185,15 @@ class AppHandler(BaseHTTPRequestHandler):
             self._plain(404, b"not found")
 
     # ---- dispatch ----
+    def handle_one_request(self):
+        """Base class plus: a client that vanishes between requests (a
+        keep-alive reset — e.g. curl | head closing early) is a non-event,
+        not a journal traceback."""
+        try:
+            super().handle_one_request()
+        except OSError:
+            self.close_connection = True
+
     def do_GET(self):
         self._dispatch(self.get)
 
