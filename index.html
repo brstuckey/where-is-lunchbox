@@ -458,7 +458,11 @@
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     }).then(function (d) {
-      hist = d.fixes || [];
+      /* the backend stores only dated fixes; filter anyway so a malformed
+         window can never poison the binary search or the slider range */
+      hist = (d.fixes || []).filter(function (f) {
+        return f && f.time && !isNaN(Date.parse(f.time));
+      });
       trailSrc = null;   /* the trail layers belong to the old window */
       renderScrub();
       if (scrubTime !== null) paintScrub();

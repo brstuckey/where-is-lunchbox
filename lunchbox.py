@@ -402,10 +402,15 @@ def _save_history():
 
 
 def _ingest(pts):
-    """Merge fetched fixes into the store; return how many were new."""
+    """Merge fetched fixes into the store; return how many were new.
+    Undated fixes are dropped — the API's aligned arrays can carry null
+    "where AIS marks a value not available", and a fix with no time
+    cannot sit on a timeline."""
     added = 0
     with _hist_lock:
         for p in pts:
+            if _epoch(p.get("time")) is None:
+                continue
             k = _fix_key(p)
             if k in _history["keys"]:
                 continue
