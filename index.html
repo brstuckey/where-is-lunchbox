@@ -243,9 +243,10 @@
      the map stays where they put it — the marker keeps moving, the
      viewport does not. Zooming back in resumes following. */
   var FOLLOW_ZOOM = 12, userZoomedOut = false;
-  /* The play button walks the window to "now" over PLAY_MS ms, repainted
-     on animation frames (not a timer tick) so the motion is smooth. */
-  var PLAY_MS = 30000, playRaf = null, playStart = 0, playFrom = 0,
+  /* The play button walks the window to "now" over PLAY_MS ms at a
+     constant rate through the window's clock (time-scaled, like the
+     slider), repainted on animation frames so the motion is smooth. */
+  var PLAY_MS = 30000, playRaf = null, playStart = 0, playFromTs = 0,
       playIdx = -1;
   /* The trail window: at most this many fixes drawn behind the boat. */
   var TRAIL_WINDOW = 400;
@@ -426,7 +427,7 @@
 
   /* The index of the newest stored fix at or before time t. The store is
      sorted oldest-first with RFC 3339 UTC times, so a binary search on
-     the parsed epochs lands exactly where the slider should sit. */
+     the parsed epochs lands exactly where the scrub should sit. */
   function idxForTime(t) {
     var n = hist.length;
     if (!n) return -1;
@@ -438,6 +439,16 @@
       if (Date.parse(hist[mid].time) <= ts) lo = mid; else hi = mid - 1;
     }
     return lo;
+  }
+
+  /* The slider is scaled for time, not data points: its value is the
+     epoch seconds of the moment being scrubbed, so one minute of the
+     window takes the same length of slider however densely the fixes are
+     bunched (the boat can make a hundred fixes an afternoon, then sit
+     quiet for hours). */
+  function epochOf(iso) {
+    var d = new Date(iso);
+    return isNaN(d.getTime()) ? 0 : Math.round(d.getTime() / 1000);
   }
 
   /* Fetch the stored window from the app (never the upstream API) and
@@ -472,13 +483,14 @@
       return;
     }
     sl.disabled = false;
-    sl.min = 0;
-    sl.max = n - 1;
+    /* time-scaled: the slider spans the window's clock, epoch seconds */
+    sl.min = epochOf(hist[0].time);
+    sl.max = epochOf(hist[n - 1].time);
     lb.disabled = scrubTime === null;
     pb.disabled = n < 2;
     var idx = scrubTime === null ? n - 1 : idxForTime(scrubTime);
     if (idx < 0) idx = n - 1;
-    sl.value = idx;
+    sl.value = scrubTime === null ? sl.max : epochOf(scrubTime);
     document.getElementById("scrubfrom").textContent = fmtTime(hist[0].time);
     document.getElementById("scrubto").textContent = fmtTime(hist[n - 1].time);
     var f = hist[idx];
@@ -561,12 +573,19 @@
       tick();
       return;
     }
-    var idx = Math.round(playFrom + (n - 1 - playFrom) * frac);
+    /* the walk advances at a constant rate through the window's clock —
+       time-scaled, like the slider — however the fixes are bunched */
+    var e1 = epochOf(hist[n - 1].time);
+    var ts = playFromTs + (e1 - playFromTs) * frac;
+    scrubTime = new Date(ts * 1000).toISOString();
+    var idx = idxForTime(scrubTime);
+    if (idx < 0) idx = 0;
     if (idx !== playIdx) {
-      /* repaint only when the walk reaches a new fix */
+      /* repaint the marker and trail only when a new fix is reached */
       playIdx = idx;
-      scrubTime = hist[idx].time;
       paintScrub();
+    } else {
+      renderScrub();   /* keep the thumb moving through a quiet stretch */
     }
     playRaf = requestAnimationFrame(playTick);
   }
@@ -575,7 +594,8 @@
     if (playRaf !== null) { playStop(); return; }   /* pause where we are */
     if (hist.length < 2) return;
     /* resume from wherever we are, or from the beginning when live */
-    playFrom = scrubTime === null ? 0 : idxForTime(scrubTime);
+    var fromIdx = scrubTime === null ? 0 : idxForTime(scrubTime);
+    playFromTs = epochOf(hist[fromIdx].time);
     playStart = Date.now();
     playIdx = -1;
     var b = document.getElementById("scrubplay");
@@ -663,21 +683,24 @@
     }).catch(function () { tick(); });
   });
 
-  /* scrubbing: the slider is an index into the stored window; the right
-     end is "now", so landing there drops back to the live view. Grabbing
-     the slider by hand stops any running playback. */
+  /* scrubbing: the slider is scaled for time — its value is the epoch
+     seconds of the moment being scrubbed — and the right end is "now", so
+     landing on the newest fix drops back to the live view. Grabbing the
+     slider by hand stops any running playback. */
   document.getElementById("scrub").addEventListener("input", function () {
     if (!hist.length) return;
     playStop();
-    var idx = parseInt(this.value, 10);
-    if (isNaN(idx)) return;
+    var ts = parseInt(this.value, 10);
+    if (isNaN(ts)) return;
+    var idx = idxForTime(new Date(ts * 1000).toISOString());
+    if (idx < 0) idx = 0;
     if (idx >= hist.length - 1) {
       scrubTime = null;
       renderScrub();
       tick();
       return;
     }
-    scrubTime = hist[idx].time;
+    scrubTime = new Date(ts * 1000).toISOString();
     paintScrub();
   });
   document.getElementById("scrublive").addEventListener("click", function () {

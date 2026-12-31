@@ -105,11 +105,16 @@ where it went before it stopped reporting.
 ## 24 h playback
 
 The slider at the bottom scrubs through the stored window served by
-`/api/history`. Dragging it moves the boat marker to that moment and draws
-the trail of the fixes trailing up to it (capped at the newest 400 fixes so
-a very dense window stays cheap to render); the header stats show that
-moment's speed and time. The **▶** button plays the whole window through to
-"now" over 30 seconds (press again to pause; grabbing the slider or the
+`/api/history`. It is **scaled for time, not data points**: its position is
+the moment being scrubbed (epoch seconds across the window), so one minute
+takes the same length of slider however densely the fixes are bunched — a
+busy afternoon of hundred-fix-per-hour motoring is not squeezed against a
+quiet night of one fix every few minutes. Dragging it moves the boat marker
+to that moment and draws the trail of the fixes trailing up to it (capped
+at the newest 400 fixes so a very dense window stays cheap to render); the
+header stats show that moment's speed and time. The **▶** button plays the
+whole window through to "now" over 30 seconds at a constant rate through
+the window's clock (press again to pause; grabbing the slider or the
 **live** button stops it); during playback the viewport stays put — the
 marker walks the trail while the map does not move. The right end of the
 range — and the **live** button — drops back to the live view. The scrub
