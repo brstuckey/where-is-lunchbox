@@ -8,8 +8,8 @@ OpenStreetMap map:
 
 - a boat marker at the last-known position,
 - a dotted trail of the last ~20 AIS fixes heard,
-- a **24 h playback slider** that scrubs the boat (and its trailing fixes)
-  through the stored history,
+- a **24 h playback slider** (with a ▶ play button) that scrubs the boat
+  (and its trailing fixes) through the stored history,
 - a header with the vessel's registration (MMSI / call sign), when it was
   last seen and its speed, plus a refresh button,
 - graceful degradation when the upstream API is slow, failing, or the boat
@@ -108,11 +108,18 @@ The slider at the bottom scrubs through the stored window served by
 `/api/history`. Dragging it moves the boat marker to that moment and draws
 the trail of the fixes trailing up to it (capped at the newest 400 fixes so
 a very dense window stays cheap to render); the header stats show that
-moment's speed and time. The right end of the range — and the **live**
+moment's speed and time. The **▶** button plays the whole window through to
+"now" over 10 seconds (press again to pause; grabbing the slider or the
+**live** button stops it), and the right end of the range — and the **live**
 button — drops back to the live view. The scrub time anchors the view, so
 new fixes arriving underneath simply extend the slider without yanking you
 back to "now". While scrubbing, the 60 s page poll keeps the banners and
 chips current but never replaces the scrubbed fix.
+
+The map follows the boat only until you zoom out below the follow zoom
+(12): once you have zoomed out, the viewport is yours — the marker keeps
+moving in place, the map stays where you put it. Zooming back in resumes
+following.
 
 ## Files
 

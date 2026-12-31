@@ -207,6 +207,8 @@
     <div class="scrub-head">
       <span class="scrub-title">24 h playback</span>
       <span class="scrub-time" id="scrubtime">—</span>
+      <button class="scrub-live" id="scrubplay" type="button" disabled
+              aria-label="Play 24-hour playback">▶</button>
       <button class="scrub-live" id="scrublive" type="button" disabled>live</button>
     </div>
     <input class="scrub-range" id="scrub" type="range" min="0" max="0" step="1"
@@ -237,6 +239,12 @@
      scrubbed (null == live). The scrub time anchors the view, so new
      fixes arriving underneath simply extend the slider. */
   var hist = [], scrubTime = null;
+  /* Viewport rule: once the user has zoomed out below the follow zoom,
+     the map stays where they put it — the marker keeps moving, the
+     viewport does not. Zooming back in resumes following. */
+  var FOLLOW_ZOOM = 12, userZoomedOut = false;
+  /* The play button walks the window to "now" over PLAY_MS ms. */
+  var PLAY_MS = 10000, playTimer = null, playStart = 0, playFrom = 0;
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -273,13 +281,20 @@
                    'OpenStreetMap</a> contributors',
     }).addTo(map);
     map.setView([40.7044, -73.9762], 11);  // NY harbor, until first fix
+    /* a user zoom (wheel, pinch, controls, keys) below the follow zoom
+       parks the viewport; programmatic setView moves carry no
+       originalEvent and do not count */
+    map.on("zoomend", function (e) {
+      if (!e.originalEvent) return;
+      userZoomedOut = map.getZoom() < FOLLOW_ZOOM;
+    });
     /* keep the attribution clear of the bottom overlay stack */
     if (map.attributionControl) map.attributionControl.setPosition("topright");
     mapOk = true;
     return true;
   }
 
-  function placeBoat(p) {
+  function placeBoat(p, noAnim) {
     var icon = L.divIcon({
       className: "",
       html: '<div class="boatmark">🛥️</div>',
@@ -300,8 +315,13 @@
       "<br><small>" + num(p.lat, 5) + ", " + num(p.lon, 5) + "</small>");
     var key = p.lat + "," + p.lon;
     if (key !== lastKey) {
-      map.setView([p.lat, p.lon], Math.max(map.getZoom(), 12));
       lastKey = key;
+      /* a zoomed-out user keeps their viewport: the marker updates in
+         place instead of the map jumping to the boat */
+      if (!userZoomedOut) {
+        map.setView([p.lat, p.lon], Math.max(map.getZoom(), FOLLOW_ZOOM),
+                    {animate: !noAnim});
+      }
     }
   }
 
@@ -402,10 +422,12 @@
   function renderScrub() {
     var sl = document.getElementById("scrub");
     var lb = document.getElementById("scrublive");
+    var pb = document.getElementById("scrubplay");
     var n = hist.length;
     if (!n) {
       sl.disabled = true;
       lb.disabled = true;
+      pb.disabled = true;
       document.getElementById("scrubtime").textContent =
         "no positions in the last 24 h";
       document.getElementById("scrubfrom").textContent = "—";
@@ -416,6 +438,7 @@
     sl.min = 0;
     sl.max = n - 1;
     lb.disabled = scrubTime === null;
+    pb.disabled = n < 2;
     var idx = scrubTime === null ? n - 1 : idxForTime(scrubTime);
     if (idx < 0) idx = n - 1;
     sl.value = idx;
@@ -435,12 +458,52 @@
     var idx = idxForTime(scrubTime);
     if (idx < 0) idx = hist.length - 1;
     var f = hist[idx];
-    placeBoat({lat: f.lat, lon: f.lon, seen: f.time, sog: f.sog});
+    placeBoat({lat: f.lat, lon: f.lon, seen: f.time, sog: f.sog},
+              playTimer !== null);
     fillHeaderStats({sog: f.sog, seen: f.time}, false);
     /* the trailing fixes up to the scrub point, capped so a very dense
        window stays cheap to render */
     drawTrack(hist.slice(Math.max(0, idx - 399), idx + 1));
     renderScrub();
+  }
+
+  /* ---- playback ---- */
+
+  function playStop() {
+    if (playTimer) { clearInterval(playTimer); playTimer = null; }
+    var b = document.getElementById("scrubplay");
+    b.textContent = "▶";
+    b.setAttribute("aria-label", "Play 24-hour playback");
+  }
+
+  function playTick() {
+    var n = hist.length;
+    if (n < 2) { playStop(); renderScrub(); return; }
+    var frac = (Date.now() - playStart) / PLAY_MS;
+    if (frac >= 1) {
+      /* reached "now": back to the live view */
+      playStop();
+      scrubTime = null;
+      renderScrub();
+      tick();
+      return;
+    }
+    var idx = Math.round(playFrom + (n - 1 - playFrom) * frac);
+    scrubTime = hist[idx].time;
+    paintScrub();
+  }
+
+  function playToggle() {
+    if (playTimer) { playStop(); return; }   /* pause where we are */
+    if (hist.length < 2) return;
+    /* resume from wherever we are, or from the beginning when live */
+    playFrom = scrubTime === null ? 0 : idxForTime(scrubTime);
+    playStart = Date.now();
+    playTimer = setInterval(playTick, 100);
+    var b = document.getElementById("scrubplay");
+    b.textContent = "⏸";
+    b.setAttribute("aria-label", "Pause playback");
+    playTick();
   }
 
   function render(d) {
@@ -523,9 +586,11 @@
   });
 
   /* scrubbing: the slider is an index into the stored window; the right
-     end is "now", so landing there drops back to the live view */
+     end is "now", so landing there drops back to the live view. Grabbing
+     the slider by hand stops any running playback. */
   document.getElementById("scrub").addEventListener("input", function () {
     if (!hist.length) return;
+    playStop();
     var idx = parseInt(this.value, 10);
     if (isNaN(idx)) return;
     if (idx >= hist.length - 1) {
@@ -538,10 +603,12 @@
     paintScrub();
   });
   document.getElementById("scrublive").addEventListener("click", function () {
+    playStop();
     scrubTime = null;
     renderScrub();
     tick();
   });
+  document.getElementById("scrubplay").addEventListener("click", playToggle);
 
   initMap();
   tick();
