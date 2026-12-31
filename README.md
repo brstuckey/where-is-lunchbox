@@ -152,6 +152,9 @@ no packages to install; copy them all next to each other and run
 
 ## Running
 
+> Full walkthrough — the API key, the hardened systemd service, updating a
+> running instance, and rollback — lives in [DEPLOY.md](DEPLOY.md).
+
 Bare (dev):
 
 ```sh
