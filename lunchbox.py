@@ -15,7 +15,7 @@ Configuration (env vars; see README.md):
                         `apikey` file next to this script.
     LUNCHBOX_MMSI       vessel MMSI to track (default 367776270)
     LUNCHBOX_TTL        cache freshness seconds (default 300)
-    LUNCHBOX_TRACK_LIMIT recent positions to fetch (default 10)
+    LUNCHBOX_TRACK_LIMIT recent positions to fetch (default 20)
     LUNCHBOX_TRACK_MAX_AGE  hide trail fixes older than this (default 3600)
     PORT                listen port (default 8105)
     BIND                listen address (default 127.0.0.1)
@@ -56,7 +56,7 @@ TTL = int(os.environ.get("LUNCHBOX_TTL", "300"))  # cache freshness: 5 min
 # The last N positions the network heard, oldest first — the trail we plot
 # (and fade) behind the boat. interval=0 keeps every position heard rather
 # than shape-simplifying the line.
-TRACK_LIMIT = int(os.environ.get("LUNCHBOX_TRACK_LIMIT", "10"))
+TRACK_LIMIT = int(os.environ.get("LUNCHBOX_TRACK_LIMIT", "20"))
 TRACK_URL = VESSEL_URL + "/track?limit=" + str(TRACK_LIMIT) + "&interval=0"
 # Fixes older than this are hidden from the trail — it shows recent history
 # only. A boat that has not reported for over an hour shows no trail, just

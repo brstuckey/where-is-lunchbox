@@ -35,7 +35,7 @@ https://ais.openwaters.io/v1/keys` (signed Ed25519 request — see
 | `OW_API_KEY` | *(required)* | Open Waters Bearer token — secret, never commit |
 | `LUNCHBOX_MMSI` | `367776270` | vessel MMSI to track |
 | `LUNCHBOX_TTL` | `300` | cache freshness, seconds |
-| `LUNCHBOX_TRACK_LIMIT` | `10` | recent positions to fetch |
+| `LUNCHBOX_TRACK_LIMIT` | `20` | recent positions to fetch |
 | `LUNCHBOX_TRACK_MAX_AGE` | `3600` | hide trail fixes older than this |
 | `PORT` | `8105` | listen port |
 | `BIND` | `127.0.0.1` | listen address |
@@ -64,7 +64,7 @@ the error is surfaced; automatic retries are spaced at least `RETRY_GAP`
 
 ## The trail
 
-Each refresh fetches the last `LUNCHBOX_TRACK_LIMIT` (default 10) positions
+Each refresh fetches the last `LUNCHBOX_TRACK_LIMIT` (default 20) positions
 from the vessel `/track` endpoint (`interval=0`, every fix heard) and draws
 them as one Leaflet polyline segment per consecutive pair of fixes: fixed
 magenta (`#ff2d95`), weight 6, dotted (`dashArray "1 11"` with round caps —
